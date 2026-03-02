@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>النسخ الاحتياطي – Daftr</title>
+  <link rel="stylesheet" href="../css/main.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+</head>
+<body>
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+<div class="app-wrap">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-wrap">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="btn btn-ghost btn-sm mobile-menu-btn" id="mobileMenuBtn"><i class="fas fa-bars"></i></button>
+        <div class="topbar-title">النسخ الاحتياطي والاستعادة</div>
+      </div>
+    </header>
+    <main class="page-body">
+      <div id="mainAlert"></div>
+
+      <!-- DB Stats -->
+      <div class="card" style="margin-bottom:20px;">
+        <div class="card-header"><span class="card-title"><i class="fas fa-database"></i> حالة قاعدة البيانات</span><button class="btn btn-ghost btn-sm" onclick="loadStats()"><i class="fas fa-sync-alt"></i></button></div>
+        <div class="card-body" id="dbStats"><div class="loading-wrap"><div class="spinner"></div></div></div>
+      </div>
+
+      <div class="gap-grid-2">
+        <!-- Export -->
+        <div class="card">
+          <div class="card-header"><span class="card-title"><i class="fas fa-download"></i> تصدير نسخة احتياطية</span></div>
+          <div class="card-body">
+            <p style="color:var(--muted);font-size:0.88rem;margin-bottom:20px;line-height:1.7;">تصدير كامل لقاعدة البيانات: المنتجات، العملاء، الفواتير، الديون، المدفوعات، ومديونياتك.</p>
+            <button class="btn btn-primary btn-block" onclick="doExport()"><i class="fas fa-download"></i> تنزيل النسخة الاحتياطية</button>
+          </div>
+        </div>
+
+        <!-- Import -->
+        <div class="card">
+          <div class="card-header"><span class="card-title"><i class="fas fa-upload"></i> استعادة نسخة احتياطية</span></div>
+          <div class="card-body">
+            <div class="alert alert-warning"><i class="fas fa-exclamation-triangle"></i> استعادة النسخة ستحذف <strong>كافة البيانات الحالية</strong> لا يمكن التراجع.</div>
+            <div class="form-group"><label class="form-label">اختر ملف .json</label><input type="file" id="bFile" accept=".json" class="form-input" style="padding:8px;"></div>
+            <button class="btn btn-danger btn-block" onclick="doImport()"><i class="fas fa-upload"></i> استعادة البيانات</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Danger zone -->
+      <div class="card" style="margin-top:20px;border-color:rgba(200,0,30,0.3);">
+        <div class="card-header" style="border-color:rgba(200,0,30,0.2);"><span class="card-title" style="color:var(--red)"><i class="fas fa-trash-alt"></i> منطقة الخطر</span></div>
+        <div class="card-body">
+          <p style="color:var(--muted);font-size:0.88rem;margin-bottom:16px;">حذف جميع البيانات من قاعدة البيانات المحلية. يُنصح بعمل نسخة احتياطية أولاً.</p>
+          <button class="btn btn-danger" onclick="doClear()"><i class="fas fa-trash-alt"></i> حذف كل البيانات</button>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script type="module">
+  import { requireAuth, logout } from '../js/auth.js';
+  import { initPage, fNum, toast, today } from '../js/ui.js';
+  import { getCount, exportAll, importAll, clearStore } from '../js/db.js';
+
+  if (!requireAuth()) throw 0;
+  window.handleLogout = logout;
+  initPage('backup');
+
+  const STORES=['products','customers','invoices','invoice_items','debts','payments','creditors','creditor_debts'];
+  const LABELS={products:'المنتجات',customers:'العملاء',invoices:'الفواتير',invoice_items:'بنود الفواتير',debts:'الديون',payments:'المدفوعات',creditors:'الدائنون',creditor_debts:'مديونياتي'};
+
+  window.loadStats=async()=>{
+    const el=document.getElementById('dbStats');
+    let html='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;">';
+    for(const s of STORES){
+      const n=await getCount(s).catch(()=>0);
+      html+=`<div style="background:var(--bg-3);border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px;text-align:center;">
+        <div style="font-size:1.4rem;font-weight:900;">${fNum(n)}</div>
+        <div style="font-size:0.75rem;color:var(--muted)">${LABELS[s]}</div>
+      </div>`;
+    }
+    html+='</div>';
+    el.innerHTML=html;
+  };
+
+  window.doExport=async()=>{
+    const data=await exportAll();
+    const now=new Date();
+    const ts=`${now.getFullYear()}_${String(now.getMonth()+1).padStart(2,'0')}_${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}_${String(now.getMinutes()).padStart(2,'0')}_${String(now.getSeconds()).padStart(2,'0')}`;
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+    a.download=`Daftr_backup_${ts}.json`;a.click();
+    toast('تم تصدير النسخة الاحتياطية بنجاح');
+  };
+
+  window.doImport=async()=>{
+    const f=document.getElementById('bFile').files[0];
+    if(!f){showAlert('يرجى اختيار ملف','error');return;}
+    if(!confirm('سيتم حذف كافة البيانات الحالية واستبدالها. هل أنت متأكد؟'))return;
+    try{
+      const data=JSON.parse(await f.text());
+      if(!STORES.some(s=>data[s]!==undefined)){showAlert('ملف غير صالح','error');return;}
+      await importAll(data);
+      toast('تم استعادة البيانات بنجاح');
+      await loadStats();
+    }catch(e){showAlert('فشل في الاستعادة: '+e.message,'error');}
+  };
+
+  window.doClear=async()=>{
+    if(!confirm('هل أنت متأكد من حذف كافة البيانات؟'))return;
+    if(!confirm('تأكيد نهائي: لا يمكن التراجع!'))return;
+    for(const s of STORES)await clearStore(s).catch(()=>{});
+    toast('تم حذف كافة البيانات');
+    await loadStats();
+  };
+
+  function showAlert(msg,type){
+    const div=document.createElement('div');
+    div.className=`alert alert-${type}`;
+    div.innerHTML=`<i class="fas fa-${type==='success'?'check-circle':'exclamation-circle'}"></i> ${msg}`;
+    const c=document.getElementById('mainAlert');c.innerHTML='';c.appendChild(div);
+    setTimeout(()=>div.remove(),5000);
+  }
+
+  loadStats();
+</script>
+</body>
+</html>

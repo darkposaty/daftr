@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>التقارير – Daftr</title>
+  <link rel="stylesheet" href="../css/main.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body>
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+<div class="app-wrap">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-wrap">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="btn btn-ghost btn-sm mobile-menu-btn" id="mobileMenuBtn"><i class="fas fa-bars"></i></button>
+        <div class="topbar-title">التقارير</div>
+      </div>
+      <div class="topbar-right">
+        <button class="btn btn-ghost btn-sm" onclick="exportExcel()"><i class="fas fa-file-excel"></i> Excel</button>
+        <button class="btn btn-ghost btn-sm" onclick="exportJSON()"><i class="fas fa-file-code"></i> JSON</button>
+        <button class="btn btn-ghost btn-sm" onclick="window.print()"><i class="fas fa-print"></i></button>
+      </div>
+    </header>
+    <main class="page-body">
+      <!-- Tabs -->
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:20px;" id="tabs">
+        <button class="btn btn-primary btn-sm rTab active" data-t="daily">مبيعات يومية</button>
+        <button class="btn btn-ghost btn-sm rTab" data-t="monthly">مبيعات شهرية</button>
+        <button class="btn btn-ghost btn-sm rTab" data-t="debts">الديون</button>
+        <button class="btn btn-ghost btn-sm rTab" data-t="products">أداء المنتجات</button>
+      </div>
+      <!-- Filters -->
+      <div class="card" style="margin-bottom:16px;">
+        <div class="card-body" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;padding:14px 16px;">
+          <div><label class="form-label">من</label><input type="date" id="df" class="form-input" style="width:auto"></div>
+          <div><label class="form-label">إلى</label><input type="date" id="dt" class="form-input" style="width:auto"></div>
+          <button class="btn btn-primary btn-sm" onclick="generate()"><i class="fas fa-sync-alt"></i> تحديث</button>
+        </div>
+      </div>
+      <!-- Content -->
+      <div class="card">
+        <div class="card-header"><span class="card-title" id="rTitle"><i class="fas fa-chart-bar"></i> التقرير</span></div>
+        <div id="rContent"><div class="loading-wrap"><div class="spinner"></div></div></div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script type="module">
+  import { requireAuth, logout } from '../js/auth.js';
+  import { initPage, fDate, fCurrency, empty, loading, today } from '../js/ui.js';
+  import { getAll } from '../js/db.js';
+
+  if (!requireAuth()) throw 0;
+  window.handleLogout = logout;
+  initPage('reports');
+
+  let tab='daily', data=[];
+
+  // Default: this month
+  const now=new Date();
+  document.getElementById('df').value=new Date(now.getFullYear(),now.getMonth(),1).toISOString().split('T')[0];
+  document.getElementById('dt').value=today();
+
+  document.querySelectorAll('.rTab').forEach(btn=>btn.addEventListener('click',()=>{
+    document.querySelectorAll('.rTab').forEach(b=>{b.classList.remove('btn-primary','active');b.classList.add('btn-ghost');});
+    btn.classList.remove('btn-ghost');btn.classList.add('btn-primary','active');
+    tab=btn.dataset.t;generate();
+  }));
+
+  window.generate=async function(){
+    document.getElementById('rContent').innerHTML=loading();
+    const df=document.getElementById('df').value;
+    const dt=document.getElementById('dt').value;
+    const inR=d=>(!df||d>=df)&&(!dt||d<=dt);
+
+    const [invoices,products,customers,debts,payments,invItems]=await Promise.all([
+      getAll('invoices'),getAll('products'),getAll('customers'),
+      getAll('debts'),getAll('payments'),getAll('invoice_items')
+    ]);
+    const cm={};customers.forEach(c=>cm[c.id]=c);
+
+    if(tab==='daily'){
+      document.getElementById('rTitle').innerHTML='<i class="fas fa-chart-bar"></i> تقرير المبيعات اليومية';
+      const f=invoices.filter(i=>inR(i.date||'')).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+      const total=f.reduce((s,i)=>s+(parseFloat(i.total)||0),0);
+      data=f.map(i=>({'رقم':i.id,'التاريخ':i.date,'النوع':i.type==='cash'?'نقدي':'آجل','العميل':i.customer_id?(cm[i.customer_id]?.name||'–'):'نقدي','الإجمالي':parseFloat(i.total)||0,'ملاحظات':i.notes||''}));
+      document.getElementById('rContent').innerHTML=`
+        <div style="padding:14px 16px;display:flex;gap:20px;border-bottom:1px solid var(--border);flex-wrap:wrap;">
+          <div><span style="font-size:1.3rem;font-weight:900;">${f.length}</span> <span class="text-muted">فاتورة</span></div>
+          <div><span style="font-size:1.3rem;font-weight:900;color:var(--red)">${fCurrency(total)}</span> <span class="text-muted">إجمالي</span></div>
+          <div><span style="font-weight:700">${f.filter(i=>i.type==='cash').length}</span> <span class="text-muted">نقدي</span></div>
+          <div><span style="font-weight:700">${f.filter(i=>i.type==='credit').length}</span> <span class="text-muted">آجل</span></div>
+        </div>
+        ${!f.length?empty('fa-chart-bar','لا توجد بيانات في هذه الفترة'):`
+          <div class="tbl-wrap"><table>
+            <thead><tr><th>رقم</th><th>التاريخ</th><th>النوع</th><th>العميل</th><th>الإجمالي</th></tr></thead>
+            <tbody>${f.map(i=>`<tr>
+              <td class="text-muted">#${i.id}</td><td>${fDate(i.date)}</td>
+              <td><span class="badge ${i.type==='cash'?'badge-green':'badge-orange'}">${i.type==='cash'?'نقدي':'آجل'}</span></td>
+              <td>${i.customer_id?(cm[i.customer_id]?.name||'–'):'نقدي'}</td>
+              <td class="fw-7">${fCurrency(i.total)}</td>
+            </tr>`).join('')}</tbody>
+          </table></div>`}`;
+
+    } else if(tab==='monthly'){
+      document.getElementById('rTitle').innerHTML='<i class="fas fa-chart-bar"></i> تقرير المبيعات الشهرية';
+      const f=invoices.filter(i=>inR(i.date||''));
+      const byMonth={};
+      f.forEach(i=>{const m=(i.date||'').substring(0,7);if(!byMonth[m])byMonth[m]={count:0,total:0,cash:0,credit:0};byMonth[m].count++;byMonth[m].total+=parseFloat(i.total)||0;i.type==='cash'?byMonth[m].cash++:byMonth[m].credit++;});
+      const rows=Object.entries(byMonth).sort((a,b)=>b[0].localeCompare(a[0]));
+      data=rows.map(([m,d])=>({'الشهر':m,'عدد الفواتير':d.count,'نقدي':d.cash,'آجل':d.credit,'الإجمالي':d.total}));
+      document.getElementById('rContent').innerHTML=!rows.length?empty('fa-chart-bar','لا توجد بيانات'):`
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>الشهر</th><th>عدد الفواتير</th><th>نقدي</th><th>آجل</th><th>الإجمالي</th></tr></thead>
+          <tbody>${rows.map(([m,d])=>`<tr>
+            <td class="fw-7">${m}</td><td>${d.count}</td><td>${d.cash}</td><td>${d.credit}</td>
+            <td class="fw-7 text-red">${fCurrency(d.total)}</td>
+          </tr>`).join('')}</tbody>
+        </table></div>`;
+
+    } else if(tab==='debts'){
+      document.getElementById('rTitle').innerHTML='<i class="fas fa-chart-bar"></i> تقرير الديون';
+      const rows=debts.map(d=>{
+        const paid=payments.filter(p=>p.debt_id===d.id).reduce((s,p)=>s+(parseFloat(p.amount)||0),0);
+        const rem=Math.max(0,(parseFloat(d.total_amount)||0)-paid);
+        const ov=rem>0&&d.due_date&&new Date(d.due_date)<new Date();
+        return{...d,paid,remaining:rem,overdue:ov};
+      });
+      const tot=rows.reduce((s,d)=>s+(parseFloat(d.total_amount)||0),0);
+      const totPaid=rows.reduce((s,d)=>s+d.paid,0);
+      const totRem=rows.reduce((s,d)=>s+d.remaining,0);
+      data=rows.map(d=>({'العميل':cm[d.customer_id]?.name||'–','إجمالي الدين':d.total_amount,'المدفوع':d.paid,'المتبقي':d.remaining,'الاستحقاق':d.due_date||'','الحالة':d.remaining<=0?'مسدد':d.overdue?'متأخر':'قيد السداد'}));
+      document.getElementById('rContent').innerHTML=`
+        <div style="padding:14px 16px;display:flex;gap:20px;flex-wrap:wrap;border-bottom:1px solid var(--border);">
+          <div><strong>${fCurrency(tot)}</strong> <span class="text-muted">إجمالي</span></div>
+          <div><strong class="text-green">${fCurrency(totPaid)}</strong> <span class="text-muted">محصل</span></div>
+          <div><strong class="text-red">${fCurrency(totRem)}</strong> <span class="text-muted">متبقي</span></div>
+        </div>
+        ${!rows.length?empty('fa-hand-holding-usd','لا توجد ديون'):`
+          <div class="tbl-wrap"><table>
+            <thead><tr><th>العميل</th><th>الإجمالي</th><th>المدفوع</th><th>المتبقي</th><th>الاستحقاق</th><th>الحالة</th></tr></thead>
+            <tbody>${rows.map(d=>`<tr class="${d.overdue?'overdue-row':''}">
+              <td class="fw-7">${cm[d.customer_id]?.name||'–'}</td>
+              <td>${fCurrency(d.total_amount)}</td>
+              <td class="text-green">${fCurrency(d.paid)}</td>
+              <td class="${d.remaining>0?'text-red fw-7':'text-green'}">${fCurrency(d.remaining)}</td>
+              <td class="${d.overdue?'text-red':''}">${fDate(d.due_date)}</td>
+              <td>${d.remaining<=0?'<span class="badge badge-green">مسدد</span>':d.overdue?'<span class="badge badge-red">متأخر</span>':'<span class="badge badge-orange">قيد السداد</span>'}</td>
+            </tr>`).join('')}</tbody>
+          </table></div>`}`;
+
+    } else if(tab==='products'){
+      document.getElementById('rTitle').innerHTML='<i class="fas fa-chart-bar"></i> أداء المنتجات';
+      const stats={};
+      invItems.forEach(item=>{
+        const inv=invoices.find(i=>i.id===item.invoice_id);
+        if(inv&&inR(inv.date||'')){
+          if(!stats[item.product_id])stats[item.product_id]={name:item.product_name,qty:0,rev:0,count:0};
+          stats[item.product_id].qty+=parseFloat(item.quantity)||0;
+          stats[item.product_id].rev+=parseFloat(item.total)||0;
+          stats[item.product_id].count++;
+        }
+      });
+      const rows=Object.entries(stats).sort((a,b)=>b[1].rev-a[1].rev);
+      data=rows.map(([,d])=>({'المنتج':d.name,'الكمية المباعة':d.qty,'الإيرادات':d.rev,'عدد المرات':d.count}));
+      document.getElementById('rContent').innerHTML=!rows.length?empty('fa-box','لا توجد بيانات'):`
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>الترتيب</th><th>المنتج</th><th>الكمية</th><th>الإيرادات</th><th>عدد الفواتير</th></tr></thead>
+          <tbody>${rows.map(([,d],i)=>`<tr>
+            <td class="text-muted">#${i+1}</td>
+            <td class="fw-7">${d.name}</td>
+            <td>${d.qty}</td>
+            <td class="fw-7 text-red">${fCurrency(d.rev)}</td>
+            <td>${d.count}</td>
+          </tr>`).join('')}</tbody>
+        </table></div>`;
+    }
+  };
+
+  window.exportExcel=()=>{
+    if(!data.length){alert('لا توجد بيانات');return;}
+    const ws=XLSX.utils.json_to_sheet(data);
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,'تقرير');
+    XLSX.writeFile(wb,`Daftr_Report_${tab}_${today()}.xlsx`);
+  };
+
+  window.exportJSON=()=>{
+    if(!data.length){alert('لا توجد بيانات');return;}
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+    a.download=`Daftr_Report_${tab}_${today()}.json`;a.click();
+  };
+
+  generate();
+</script>
+</body>
+</html>

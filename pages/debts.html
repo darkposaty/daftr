@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>الديون والمدفوعات – Daftr</title>
+  <link rel="stylesheet" href="../css/main.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+</head>
+<body>
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+<div class="app-wrap">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-wrap">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="btn btn-ghost btn-sm mobile-menu-btn" id="mobileMenuBtn"><i class="fas fa-bars"></i></button>
+        <div class="topbar-title">الديون والمدفوعات</div>
+      </div>
+    </header>
+    <main class="page-body">
+      <div class="stats-grid" id="debtStats"></div>
+      <div class="search-bar">
+        <div class="search-wrap"><i class="fas fa-search"></i><input type="text" class="search-inp" id="searchInp" placeholder="بحث بالعميل..."></div>
+        <select class="form-select" id="statusFilter" style="width:auto;min-width:140px;">
+          <option value="">كل الديون</option>
+          <option value="pending">قيد السداد</option>
+          <option value="overdue">متأخرة</option>
+          <option value="paid">مسددة</option>
+        </select>
+      </div>
+      <div class="card"><div id="tableArea"><div class="loading-wrap"><div class="spinner"></div></div></div></div>
+      <div id="paging"></div>
+    </main>
+  </div>
+</div>
+
+<!-- Payment Modal -->
+<div class="modal-bg" id="payModal">
+  <div class="modal-box">
+    <div class="modal-head"><h3>تسجيل دفعة</h3><button class="modal-close" onclick="closeModal('payModal')"><i class="fas fa-times"></i></button></div>
+    <div class="modal-body">
+      <div id="payAlert"></div>
+      <div id="payInfo" style="background:var(--bg-3);border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px;margin-bottom:16px;"></div>
+      <input type="hidden" id="payDebtId">
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">المبلغ المدفوع <span class="req">*</span></label><input type="number" id="payAmt" class="form-input" min="0.01" step="0.01"></div>
+        <div class="form-group"><label class="form-label">تاريخ الدفع <span class="req">*</span></label><input type="date" id="payDate" class="form-input"></div>
+      </div>
+      <div class="form-group"><label class="form-label">ملاحظات</label><input type="text" id="payNotes" class="form-input"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-primary" onclick="savePay()"><i class="fas fa-save"></i> تسجيل الدفعة</button>
+      <button class="btn btn-ghost" onclick="closeModal('payModal')">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<!-- History Modal -->
+<div class="modal-bg" id="histModal">
+  <div class="modal-box">
+    <div class="modal-head"><h3 id="histTitle">سجل المدفوعات</h3><button class="modal-close" onclick="closeModal('histModal')"><i class="fas fa-times"></i></button></div>
+    <div class="modal-body" id="histBody"></div>
+  </div>
+</div>
+
+<script type="module">
+  import { requireAuth, logout } from '../js/auth.js';
+  import { initPage, fDate, fCurrency, fNum, empty, loading, openModal, closeModal, toast, paginate, paginationHTML, today, calcRemaining, debtStatus, statusBadge } from '../js/ui.js';
+  import { getAll, add, remove } from '../js/db.js';
+
+  if (!requireAuth()) throw 0;
+  window.handleLogout = logout;
+  window.closeModal = closeModal;
+  initPage('debts');
+
+  let debts=[],payments=[],customers=[],page=1;
+
+  async function load(){
+    document.getElementById('tableArea').innerHTML=loading();
+    [debts,payments,customers]=await Promise.all([getAll('debts'),getAll('payments'),getAll('customers')]);
+    renderStats();render();
+  }
+
+  const cm=()=>{const m={};customers.forEach(c=>m[c.id]=c);return m;};
+
+  function renderStats(){
+    const today=new Date();today.setHours(0,0,0,0);
+    let total=0,paid=0,pending=0,overdue=0;
+    debts.forEach(d=>{
+      const rem=calcRemaining(d,payments);
+      total+=parseFloat(d.total_amount)||0;
+      paid+=(parseFloat(d.total_amount)||0)-rem;
+      if(rem>0){ new Date(d.due_date)<today?overdue++:pending++; }
+    });
+    document.getElementById('debtStats').innerHTML=`
+      <div class="stat-card"><div class="stat-icon-wrap stat-icon-orange"><i class="fas fa-coins"></i></div><div class="stat-value">${fCurrency(total).replace(' ج.م','')}</div><div class="stat-label">إجمالي الديون (ج.م)</div></div>
+      <div class="stat-card"><div class="stat-icon-wrap stat-icon-green"><i class="fas fa-check-circle"></i></div><div class="stat-value">${fCurrency(paid).replace(' ج.م','')}</div><div class="stat-label">المحصل (ج.م)</div></div>
+      <div class="stat-card ${overdue>0?'danger-stat':''}"><div class="stat-icon-wrap stat-icon-red"><i class="fas fa-exclamation-triangle"></i></div><div class="stat-value">${overdue}</div><div class="stat-label">ديون متأخرة</div></div>
+      <div class="stat-card"><div class="stat-icon-wrap stat-icon-blue"><i class="fas fa-clock"></i></div><div class="stat-value">${pending}</div><div class="stat-label">قيد السداد</div></div>`;
+  }
+
+  function filtered(){
+    const q=document.getElementById('searchInp').value.toLowerCase();
+    const st=document.getElementById('statusFilter').value;
+    const m=cm();
+    return debts.filter(d=>{
+      const name=(m[d.customer_id]?.name||'').toLowerCase();
+      const rem=calcRemaining(d,payments);
+      const status=debtStatus(d,rem);
+      return (!q||name.includes(q))&&(!st||status===st);
+    });
+  }
+
+  function render(){
+    const f=filtered().slice().reverse();
+    const {items,pages,total}=paginate(f,page);
+    const m=cm();
+    if(!items.length){document.getElementById('tableArea').innerHTML=empty('fa-hand-holding-usd','لا توجد ديون مسجلة');document.getElementById('paging').innerHTML='';return;}
+    document.getElementById('tableArea').innerHTML=`
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>#</th><th>العميل</th><th>إجمالي الدين</th><th>المدفوع</th><th>المتبقي</th><th>الاستحقاق</th><th>الحالة</th><th></th></tr></thead>
+        <tbody>${items.map(d=>{
+          const rem=calcRemaining(d,payments);
+          const paidAmt=(parseFloat(d.total_amount)||0)-rem;
+          const status=debtStatus(d,rem);
+          const isOv=status==='overdue';
+          return `<tr class="${isOv?'overdue-row':''}">
+            <td class="text-muted">#${d.id}</td>
+            <td class="fw-7">${m[d.customer_id]?.name||'–'}</td>
+            <td>${fCurrency(d.total_amount)}</td>
+            <td class="text-green">${fCurrency(paidAmt)}</td>
+            <td class="${rem>0?'text-red fw-7':'text-green'}">${fCurrency(rem)}</td>
+            <td class="${isOv?'text-red':''}">${fDate(d.due_date)}</td>
+            <td>${statusBadge(status)}</td>
+            <td style="display:flex;gap:6px;">
+              ${rem>0?`<button class="btn btn-primary btn-sm" onclick="openPay(${d.id})"><i class="fas fa-money-bill-wave"></i></button>`:''}
+              <button class="btn btn-ghost btn-sm" onclick="openHist(${d.id})"><i class="fas fa-history"></i></button>
+              <button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="delDebt(${d.id})"><i class="fas fa-trash"></i></button>
+            </td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table></div>
+      <div class="tbl-footer">عرض ${items.length} من ${total} دين</div>`;
+    document.getElementById('paging').innerHTML=paginationHTML(pages,page,'goPage');
+  }
+
+  window.goPage=p=>{page=p;render();};
+  document.getElementById('searchInp').addEventListener('input',()=>{page=1;render();});
+  document.getElementById('statusFilter').addEventListener('change',()=>{page=1;render();});
+
+  window.openPay=id=>{
+    const d=debts.find(x=>x.id===id);if(!d)return;
+    const rem=calcRemaining(d,payments);
+    const m=cm();
+    document.getElementById('payDebtId').value=id;
+    document.getElementById('payAmt').value=rem.toFixed(2);
+    document.getElementById('payAmt').max=rem;
+    document.getElementById('payDate').value=today();
+    document.getElementById('payNotes').value='';
+    document.getElementById('payAlert').innerHTML='';
+    document.getElementById('payInfo').innerHTML=`
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <div><i class="fas fa-user" style="color:var(--red)"></i> <strong>${m[d.customer_id]?.name||'–'}</strong></div>
+        <div>إجمالي: <strong>${fCurrency(d.total_amount)}</strong></div>
+        <div>المتبقي: <strong style="color:var(--red)">${fCurrency(rem)}</strong></div>
+      </div>`;
+    openModal('payModal');
+  };
+
+  window.savePay=async()=>{
+    const id=parseInt(document.getElementById('payDebtId').value);
+    const amt=parseFloat(document.getElementById('payAmt').value);
+    const date=document.getElementById('payDate').value;
+    const rem=calcRemaining(debts.find(d=>d.id===id),payments);
+    if(!amt||amt<=0){document.getElementById('payAlert').innerHTML='<div class="alert alert-error">يرجى إدخال مبلغ صحيح</div>';return;}
+    if(amt>rem+0.01){document.getElementById('payAlert').innerHTML='<div class="alert alert-error">المبلغ أكبر من المتبقي</div>';return;}
+    if(!date){document.getElementById('payAlert').innerHTML='<div class="alert alert-error">يرجى تحديد التاريخ</div>';return;}
+    await add('payments',{debt_id:id,amount:amt,date,notes:document.getElementById('payNotes').value.trim(),created_at:new Date().toISOString()});
+    closeModal('payModal');
+    toast('تم تسجيل الدفعة بنجاح');
+    await load();
+  };
+
+  window.openHist=id=>{
+    const d=debts.find(x=>x.id===id);
+    const m=cm();
+    const custName=m[d?.customer_id]?.name||'';
+    const pays=payments.filter(p=>p.debt_id===id);
+    document.getElementById('histTitle').textContent=`سجل مدفوعات – ${custName}`;
+    document.getElementById('histBody').innerHTML=pays.length===0?empty('fa-history','لا توجد مدفوعات'):`
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>#</th><th>التاريخ</th><th>المبلغ</th><th>ملاحظات</th></tr></thead>
+        <tbody>${pays.map(p=>`<tr>
+          <td class="text-muted">${p.id}</td>
+          <td>${fDate(p.date)}</td>
+          <td class="fw-7 text-green">${fCurrency(p.amount)}</td>
+          <td class="text-muted">${p.notes||'–'}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+      <div class="tbl-footer">إجمالي المدفوع: <strong class="text-green">${fCurrency(pays.reduce((s,p)=>s+(parseFloat(p.amount)||0),0))}</strong></div>`;
+    openModal('histModal');
+  };
+
+  window.delDebt=async id=>{
+    if(!confirm('حذف هذا الدين وكل مدفوعاته؟'))return;
+    await remove('debts',id);
+    const dp=payments.filter(p=>p.debt_id===id);
+    for(const p of dp)await remove('payments',p.id);
+    toast('تم الحذف','error');
+    await load();
+  };
+
+  load();
+</script>
+</body>
+</html>

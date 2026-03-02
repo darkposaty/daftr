@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>لوحة التحكم – Daftr</title>
+  <link rel="stylesheet" href="../css/main.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+</head>
+<body>
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+<div class="app-wrap">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-wrap">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="btn btn-ghost btn-sm mobile-menu-btn" id="mobileMenuBtn"><i class="fas fa-bars"></i></button>
+        <div>
+          <div class="topbar-title">لوحة التحكم</div>
+          <div class="topbar-breadcrumb" id="dateDisplay"></div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <button class="btn btn-ghost btn-sm" onclick="loadDashboard()"><i class="fas fa-sync-alt"></i></button>
+      </div>
+    </header>
+    <main class="page-body" id="pageBody">
+      <div class="loading-wrap"><div class="spinner"></div></div>
+    </main>
+  </div>
+</div>
+
+<script type="module">
+  import { requireAuth, logout } from '../js/auth.js';
+  import { initPage, fDate, fCurrency, fNum, empty, today } from '../js/ui.js';
+  import { getAll } from '../js/db.js';
+
+  if (!requireAuth()) throw 0;
+  window.handleLogout = logout;
+  initPage('dashboard');
+
+  document.getElementById('dateDisplay').textContent = new Date().toLocaleDateString('ar-EG', {
+    weekday:'long', year:'numeric', month:'long', day:'numeric'
+  });
+
+  window.loadDashboard = async function () {
+    const [products, customers, invoices, debts, payments, credDebts] = await Promise.all([
+      getAll('products'), getAll('customers'), getAll('invoices'),
+      getAll('debts'), getAll('payments'), getAll('creditor_debts').catch(()=>[])
+    ]);
+
+    const today = new Date(); today.setHours(0,0,0,0);
+
+    // ── Calculate ──
+    const totalSales = invoices.reduce((s,i) => s+(parseFloat(i.total)||0), 0);
+    const todaySales = invoices.filter(i => i.date === new Date().toISOString().split('T')[0])
+                               .reduce((s,i) => s+(parseFloat(i.total)||0), 0);
+    const totalCollected = payments.reduce((s,p) => s+(parseFloat(p.amount)||0), 0);
+    const lowStock = products.filter(p => (p.quantity||0) <= (p.low_stock_limit||5));
+
+    const debtInfo = debts.map(d => {
+      const paid = payments.filter(p=>p.debt_id===d.id).reduce((s,p)=>s+(parseFloat(p.amount)||0),0);
+      const rem  = Math.max(0,(parseFloat(d.total_amount)||0)-paid);
+      const over = rem>0 && d.due_date && new Date(d.due_date)<today;
+      return { ...d, remaining:rem, overdue:over };
+    });
+    const totalDebt    = debtInfo.reduce((s,d)=>s+d.remaining,0);
+    const overdueDebts = debtInfo.filter(d=>d.overdue);
+
+    const custMap = {};
+    customers.forEach(c=>custMap[c.id]=c);
+
+    // ── Render ──
+    document.getElementById('pageBody').innerHTML = `
+      <!-- STATS -->
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-icon-wrap stat-icon-red"><i class="fas fa-chart-line"></i></div>
+          <div class="stat-value">${fCurrency(totalSales).replace(' ج.م','')}</div>
+          <div class="stat-label">إجمالي المبيعات (ج.م)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon-wrap stat-icon-green"><i class="fas fa-money-bill-wave"></i></div>
+          <div class="stat-value">${fCurrency(totalCollected).replace(' ج.م','')}</div>
+          <div class="stat-label">إجمالي المحصل (ج.م)</div>
+        </div>
+        <div class="stat-card ${totalDebt>0?'danger-stat':''}">
+          <div class="stat-icon-wrap stat-icon-orange"><i class="fas fa-hand-holding-usd"></i></div>
+          <div class="stat-value">${fCurrency(totalDebt).replace(' ج.م','')}</div>
+          <div class="stat-label">الديون المتبقية (ج.م)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon-wrap stat-icon-blue"><i class="fas fa-bolt"></i></div>
+          <div class="stat-value">${fCurrency(todaySales).replace(' ج.م','')}</div>
+          <div class="stat-label">مبيعات اليوم (ج.م)</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon-wrap stat-icon-blue"><i class="fas fa-box"></i></div>
+          <div class="stat-value">${fNum(products.length)}</div>
+          <div class="stat-label">إجمالي المنتجات</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon-wrap stat-icon-green"><i class="fas fa-users"></i></div>
+          <div class="stat-value">${fNum(customers.length)}</div>
+          <div class="stat-label">إجمالي العملاء</div>
+        </div>
+        <div class="stat-card ${lowStock.length>0?'danger-stat':''}">
+          <div class="stat-icon-wrap stat-icon-orange"><i class="fas fa-exclamation-triangle"></i></div>
+          <div class="stat-value">${fNum(lowStock.length)}</div>
+          <div class="stat-label">مخزون منخفض</div>
+        </div>
+        <div class="stat-card ${overdueDebts.length>0?'danger-stat':''}">
+          <div class="stat-icon-wrap stat-icon-red"><i class="fas fa-clock"></i></div>
+          <div class="stat-value">${fNum(overdueDebts.length)}</div>
+          <div class="stat-label">ديون متأخرة</div>
+        </div>
+      </div>
+
+      <!-- GRID: Recent + Overdue -->
+      <div class="gap-grid-2" style="margin-bottom:20px;">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title"><i class="fas fa-file-invoice"></i> آخر الفواتير</span>
+            <a href="invoices.html" class="btn btn-ghost btn-sm">كل الفواتير</a>
+          </div>
+          <div>
+            ${invoices.length === 0 ? empty('fa-file-invoice','لا توجد فواتير بعد') : `
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>#</th><th>العميل</th><th>المبلغ</th><th>النوع</th><th>التاريخ</th></tr></thead>
+                  <tbody>
+                    ${invoices.slice(-6).reverse().map(inv=>`
+                      <tr>
+                        <td class="text-muted">#${inv.id}</td>
+                        <td>${inv.customer_id?(custMap[inv.customer_id]?.name||'-'):'نقدي'}</td>
+                        <td class="fw-7">${fCurrency(inv.total)}</td>
+                        <td><span class="badge ${inv.type==='cash'?'badge-green':'badge-orange'}">${inv.type==='cash'?'نقدي':'آجل'}</span></td>
+                        <td class="text-muted">${fDate(inv.date)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title"><i class="fas fa-exclamation-circle"></i> ديون متأخرة</span>
+            <a href="debts.html" class="btn btn-ghost btn-sm">كل الديون</a>
+          </div>
+          <div>
+            ${overdueDebts.length===0 ? empty('fa-check-circle','لا توجد ديون متأخرة') : `
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>العميل</th><th>المتبقي</th><th>الاستحقاق</th></tr></thead>
+                  <tbody>
+                    ${overdueDebts.slice(0,6).map(d=>`
+                      <tr class="overdue-row">
+                        <td>${custMap[d.customer_id]?.name||'-'}</td>
+                        <td class="text-red fw-7">${fCurrency(d.remaining)}</td>
+                        <td class="text-red">${fDate(d.due_date)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            `}
+          </div>
+        </div>
+      </div>
+
+      <!-- Low stock -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title"><i class="fas fa-exclamation-triangle"></i> منتجات قاربت على النفاد</span>
+          <a href="products.html" class="btn btn-ghost btn-sm">كل المنتجات</a>
+        </div>
+        <div>
+          ${lowStock.length===0 ? empty('fa-check-circle','جميع المنتجات متوفرة') : `
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>المنتج</th><th>الكود</th><th>الكمية المتبقية</th><th>الحد الأدنى</th><th>الحالة</th></tr></thead>
+                <tbody>
+                  ${lowStock.map(p=>`
+                    <tr class="overdue-row">
+                      <td class="fw-7">${p.name}</td>
+                      <td class="text-muted">${p.sku||'–'}</td>
+                      <td class="text-red fw-7">${p.quantity}</td>
+                      <td>${p.low_stock_limit||5}</td>
+                      <td><span class="badge badge-red"><i class="fas fa-exclamation-circle"></i>نفاد قريب</span></td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+  };
+
+  loadDashboard();
+</script>
+</body>
+</html>

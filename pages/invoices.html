@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>الفواتير – Daftr</title>
+  <link rel="stylesheet" href="../css/main.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <style>
+    .item-row{display:grid;grid-template-columns:2fr 80px 100px 90px 36px;gap:8px;margin-bottom:8px;align-items:center;}
+    .item-row.hdr{font-size:0.72rem;color:var(--muted);font-weight:700;margin-bottom:4px;}
+    /* Searchable Select */
+    .sel-wrap{position:relative;}
+    .sel-btn{width:100%;padding:8px 10px;background:var(--bg-3);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--white);font-size:0.82rem;cursor:pointer;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+    .sel-btn:focus{outline:none;border-color:var(--red-dim);}
+    .sel-dd{position:absolute;top:calc(100% + 4px);right:0;left:0;background:var(--bg-3);border:1px solid var(--border);border-radius:var(--radius-sm);z-index:999;box-shadow:0 8px 24px rgba(0,0,0,.5);max-height:240px;overflow:hidden;display:none;flex-direction:column;}
+    .sel-dd.open{display:flex;}
+    .sel-sinp{padding:8px 10px;background:var(--bg-4);border:none;border-bottom:1px solid var(--border);color:var(--white);font-size:0.8rem;outline:none;direction:rtl;width:100%;}
+    .sel-sinp::placeholder{color:var(--muted-2);}
+    .sel-opts{overflow-y:auto;max-height:180px;}
+    .sel-opt{padding:9px 12px;font-size:0.82rem;cursor:pointer;transition:background .12s;display:flex;justify-content:space-between;}
+    .sel-opt:hover,.sel-opt.sel-active{background:var(--bg-4);}
+    .sel-opt.sel-active{color:var(--red);}
+    .sel-empty{padding:10px 12px;font-size:0.8rem;color:var(--muted);font-style:italic;}
+    /* Items inline in table */
+    .items-inline{display:flex;flex-wrap:wrap;gap:4px;max-width:240px;}
+    .items-inline .itm{display:inline-flex;align-items:center;gap:3px;background:var(--bg-3);border:1px solid var(--border);border-radius:30px;padding:2px 8px;font-size:0.75rem;white-space:nowrap;}
+    .items-inline .itm-qty{color:var(--muted);font-size:0.7rem;}
+  </style>
+</head>
+<body>
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+<div class="app-wrap">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-wrap">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="btn btn-ghost btn-sm mobile-menu-btn" id="mobileMenuBtn"><i class="fas fa-bars"></i></button>
+        <div class="topbar-title">الفواتير</div>
+      </div>
+      <div class="topbar-right">
+        <button class="btn btn-primary btn-sm" onclick="openNewInvoice()"><i class="fas fa-plus"></i> فاتورة جديدة</button>
+      </div>
+    </header>
+    <main class="page-body">
+      <div class="search-bar">
+        <div class="search-wrap"><i class="fas fa-search"></i><input type="text" class="search-inp" id="searchInp" placeholder="بحث برقم أو عميل أو منتج..."></div>
+        <select class="form-select" id="typeFilter" style="width:auto;min-width:130px;"><option value="">كل الأنواع</option><option value="cash">نقدي</option><option value="credit">آجل</option></select>
+        <input type="date" id="dateFrom" class="form-input" style="width:auto;" title="من تاريخ">
+        <input type="date" id="dateTo" class="form-input" style="width:auto;" title="إلى تاريخ">
+      </div>
+      <div class="card"><div id="tableArea"><div class="loading-wrap"><div class="spinner"></div></div></div></div>
+      <div id="paging"></div>
+    </main>
+  </div>
+</div>
+
+<!-- New Invoice Modal -->
+<div class="modal-bg" id="invModal">
+  <div class="modal-box" style="max-width:720px;">
+    <div class="modal-head"><h3>فاتورة جديدة</h3><button class="modal-close" onclick="closeModal('invModal')"><i class="fas fa-times"></i></button></div>
+    <div class="modal-body">
+      <div id="invAlert"></div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">نوع الفاتورة <span class="req">*</span></label>
+          <select id="invType" class="form-select" onchange="onTypeChange()">
+            <option value="cash">نقدي</option>
+            <option value="credit">آجل (مديونية على العميل)</option>
+          </select>
+        </div>
+        <div class="form-group"><label class="form-label">التاريخ <span class="req">*</span></label><input type="date" id="invDate" class="form-input"></div>
+      </div>
+      <div id="creditFields" style="display:none">
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">العميل <span class="req">*</span></label><select id="invCustomer" class="form-select"><option value="">اختر العميل</option></select></div>
+          <div class="form-group"><label class="form-label">تاريخ الاستحقاق <span class="req">*</span></label><input type="date" id="invDueDate" class="form-input"></div>
+        </div>
+      </div>
+      <div id="cashCustField">
+        <div class="form-group"><label class="form-label">العميل (اختياري)</label><select id="invCustCash" class="form-select"><option value="">بدون عميل</option></select></div>
+      </div>
+      <div class="form-group"><label class="form-label">ملاحظات</label><input type="text" id="invNotes" class="form-input" placeholder="ملاحظات اختيارية"></div>
+      <!-- Items -->
+      <div style="background:var(--bg-3);border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px;margin-top:4px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+          <span style="font-weight:700;font-size:0.88rem;">بنود الفاتورة</span>
+          <button class="btn btn-dark btn-sm" onclick="addRow()" style="background:var(--bg-4);border:1px solid var(--border);color:var(--white);"><i class="fas fa-plus"></i> صنف</button>
+        </div>
+        <div class="item-row hdr"><span>المنتج</span><span>الكمية</span><span>السعر</span><span>الإجمالي</span><span></span></div>
+        <div id="itemsWrap"></div>
+      </div>
+      <div style="text-align:left;margin-top:12px;font-size:1.1rem;font-weight:900;">
+        الإجمالي: <span id="grandTotal" style="color:var(--red);">0.00 ج.م</span>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-primary" onclick="saveInvoice()"><i class="fas fa-save"></i> حفظ الفاتورة</button>
+      <button class="btn btn-ghost" onclick="closeModal('invModal')">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<!-- View Invoice Modal -->
+<div class="modal-bg" id="viewModal">
+  <div class="modal-box" style="max-width:680px;">
+    <div class="modal-head"><h3 id="viewTitle">تفاصيل الفاتورة</h3><button class="modal-close" onclick="closeModal('viewModal')"><i class="fas fa-times"></i></button></div>
+    <div class="modal-body" id="viewBody"></div>
+    <div class="modal-foot"><button class="btn btn-ghost btn-sm" onclick="window.print()"><i class="fas fa-print"></i> طباعة</button><button class="btn btn-ghost" onclick="closeModal('viewModal')">إغلاق</button></div>
+  </div>
+</div>
+
+<script type="module">
+  import { requireAuth, logout } from '../js/auth.js';
+  import { initPage, fDate, fCurrency, empty, loading, openModal, closeModal, toast, paginate, paginationHTML, today } from '../js/ui.js';
+  import { getAll, add, put, remove, getByIndex } from '../js/db.js';
+
+  if (!requireAuth()) throw 0;
+  window.handleLogout = logout;
+  window.closeModal = closeModal;
+  initPage('invoices');
+
+  let invoices=[],products=[],customers=[],itemsCache={},page=1,rowN=0;
+
+  async function load(){
+    document.getElementById('tableArea').innerHTML=loading();
+    [invoices,products,customers]=await Promise.all([getAll('invoices'),getAll('products'),getAll('customers')]);
+    const allItems=await getAll('invoice_items');
+    itemsCache={};
+    allItems.forEach(it=>{if(!itemsCache[it.invoice_id])itemsCache[it.invoice_id]=[];itemsCache[it.invoice_id].push(it);});
+    render();
+  }
+
+  function custMap(){const m={};customers.forEach(c=>m[c.id]=c);return m;}
+
+  function filtered(){
+    const q=document.getElementById('searchInp').value.toLowerCase();
+    const type=document.getElementById('typeFilter').value;
+    const df=document.getElementById('dateFrom').value;
+    const dt=document.getElementById('dateTo').value;
+    const cm=custMap();
+    return invoices.filter(i=>{
+      const name=i.customer_id?(cm[i.customer_id]?.name||''):'';
+      const prods=(itemsCache[i.id]||[]).map(it=>(it.product_name||'').toLowerCase()).join(' ');
+      const mq=!q||String(i.id).includes(q)||name.toLowerCase().includes(q)||prods.includes(q);
+      return mq&&(!type||i.type===type)&&(!df||i.date>=df)&&(!dt||i.date<=dt);
+    });
+  }
+
+  function inlineItems(id){
+    const its=itemsCache[id]||[];
+    if(!its.length)return'<span style="color:var(--muted);font-size:0.78rem;">–</span>';
+    return`<div class="items-inline">${its.map(it=>`<span class="itm"><i class="fas fa-box" style="color:var(--muted);font-size:0.65rem;"></i>&nbsp;${it.product_name}<span class="itm-qty">&nbsp;×${it.quantity}</span></span>`).join('')}</div>`;
+  }
+
+  function render(){
+    const f=filtered().slice().reverse();
+    const {items,pages,total}=paginate(f,page);
+    const cm=custMap();
+    if(!items.length){document.getElementById('tableArea').innerHTML=empty('fa-file-invoice','لا توجد فواتير');document.getElementById('paging').innerHTML='';return;}
+    document.getElementById('tableArea').innerHTML=`
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>رقم</th><th>التاريخ</th><th>النوع</th><th>العميل</th><th>المنتجات</th><th>الإجمالي</th><th>ملاحظات</th><th></th></tr></thead>
+        <tbody>${items.map(i=>`<tr>
+          <td class="text-muted fw-7">#${i.id}</td>
+          <td>${fDate(i.date)}</td>
+          <td><span class="badge ${i.type==='cash'?'badge-green':'badge-orange'}">${i.type==='cash'?'نقدي':'آجل'}</span></td>
+          <td>${i.customer_id?(cm[i.customer_id]?.name||'–'):'نقدي'}</td>
+          <td>${inlineItems(i.id)}</td>
+          <td class="fw-7">${fCurrency(i.total)}</td>
+          <td class="text-muted">${i.notes||'–'}</td>
+          <td style="display:flex;gap:6px;">
+            <button class="btn btn-ghost btn-sm" onclick="viewInv(${i.id})" title="عرض"><i class="fas fa-eye"></i></button>
+            <button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="delInv(${i.id})" title="حذف"><i class="fas fa-trash"></i></button>
+          </td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+      <div class="tbl-footer">عرض ${items.length} من ${total} فاتورة | إجمالي: ${fCurrency(filtered().reduce((s,i)=>s+(parseFloat(i.total)||0),0))}</div>`;
+    document.getElementById('paging').innerHTML=paginationHTML(pages,page,'goPage');
+  }
+
+  window.goPage=p=>{page=p;render();};
+  ['searchInp'].forEach(id=>document.getElementById(id).addEventListener('input',()=>{page=1;render();}));
+  ['typeFilter','dateFrom','dateTo'].forEach(id=>document.getElementById(id).addEventListener('change',()=>{page=1;render();}));
+
+  /* ── Searchable product select ── */
+  function makeSearchSel(containerId, opts, onChange){
+    let selVal='',selLabel='',selPrice='0';
+    const c=document.getElementById(containerId);
+    if(!c)return;
+    c.innerHTML=`<div class="sel-wrap" id="sw${containerId}">
+      <button type="button" class="sel-btn" id="sb${containerId}">اختر منتج...</button>
+      <div class="sel-dd" id="sd${containerId}">
+        <input class="sel-sinp" id="si${containerId}" placeholder="ابحث عن منتج..." autocomplete="off">
+        <div class="sel-opts" id="so${containerId}"></div>
+      </div>
+    </div>`;
+    function drawOpts(q=''){
+      const el=document.getElementById(`so${containerId}`);
+      const list=opts.filter(o=>!q||o.label.toLowerCase().includes(q.toLowerCase())||o.label.includes(q));
+      if(!list.length){el.innerHTML=`<div class="sel-empty">لا نتائج</div>`;return;}
+      el.innerHTML=list.map(o=>`<div class="sel-opt${selVal===o.value?' sel-active':''}" data-v="${o.value}" data-l="${o.label}" data-p="${o.price||0}">
+        <span>${o.label}</span>
+        ${o.price?`<span style="color:var(--muted);font-size:0.72rem;">${o.price} ج.م</span>`:''}
+      </div>`).join('');
+      el.querySelectorAll('.sel-opt').forEach(el2=>{
+        el2.addEventListener('click',()=>{
+          selVal=el2.dataset.v;selLabel=el2.dataset.l;selPrice=el2.dataset.p;
+          document.getElementById(`sb${containerId}`).textContent=selLabel;
+          close();onChange&&onChange(selVal,selPrice);
+        });
+      });
+    }
+    function close(){document.getElementById(`sd${containerId}`).classList.remove('open');document.getElementById(`si${containerId}`).value='';drawOpts();}
+    document.getElementById(`sb${containerId}`).addEventListener('click',e=>{
+      e.stopPropagation();
+      const dd=document.getElementById(`sd${containerId}`);
+      const was=dd.classList.contains('open');
+      document.querySelectorAll('.sel-dd.open').forEach(d=>d.classList.remove('open'));
+      if(!was){dd.classList.add('open');document.getElementById(`si${containerId}`).focus();}
+    });
+    document.getElementById(`si${containerId}`).addEventListener('input',e=>drawOpts(e.target.value));
+    document.addEventListener('click',e=>{if(!document.getElementById(`sw${containerId}`)?.contains(e.target))close();});
+    drawOpts();
+    c.getVal=()=>selVal;
+  }
+
+  window.openNewInvoice=()=>{
+    document.getElementById('invDate').value=today();
+    document.getElementById('invType').value='cash';
+    document.getElementById('invNotes').value='';
+    document.getElementById('itemsWrap').innerHTML='';
+    document.getElementById('grandTotal').textContent='0.00 ج.م';
+    document.getElementById('invAlert').innerHTML='';
+    rowN=0;
+    const opts=customers.map(c=>`<option value="${c.id}">${c.name}</option>`).join('');
+    document.getElementById('invCustomer').innerHTML='<option value="">اختر العميل</option>'+opts;
+    document.getElementById('invCustCash').innerHTML='<option value="">بدون عميل</option>'+opts;
+    onTypeChange();
+    openModal('invModal');
+    addRow();
+  };
+
+  window.onTypeChange=()=>{
+    const t=document.getElementById('invType').value;
+    document.getElementById('creditFields').style.display=t==='credit'?'':'none';
+    document.getElementById('cashCustField').style.display=t==='cash'?'':'none';
+  };
+
+  window.addRow=()=>{
+    rowN++;const id=rowN;
+    const div=document.createElement('div');
+    div.className='item-row';div.id=`r${id}`;
+    div.innerHTML=`
+      <div id="rsel${id}"></div>
+      <input type="number" class="form-input" id="rq${id}" value="1" min="1" onchange="calcRow(${id})" style="font-size:0.82rem;padding:8px;">
+      <input type="number" class="form-input" id="ru${id}" value="0" min="0" step="0.01" onchange="calcRow(${id})" style="font-size:0.82rem;padding:8px;">
+      <span id="rt${id}" style="font-weight:700;font-size:0.88rem;">0.00</span>
+      <button type="button" class="btn btn-ghost btn-sm" style="padding:4px 8px;color:var(--red)" onclick="rmRow(${id})"><i class="fas fa-times"></i></button>`;
+    document.getElementById('itemsWrap').appendChild(div);
+    const pOpts=products.map(p=>({value:String(p.id),label:p.name,price:p.sell_price}));
+    makeSearchSel(`rsel${id}`,pOpts,(val,price)=>{
+      if(price){document.getElementById(`ru${id}`).value=price;calcRow(id);}
+    });
+  };
+
+  window.calcRow=id=>{
+    const q=parseFloat(document.getElementById(`rq${id}`)?.value)||0;
+    const u=parseFloat(document.getElementById(`ru${id}`)?.value)||0;
+    document.getElementById(`rt${id}`).textContent=(q*u).toFixed(2);
+    updateTotal();
+  };
+  window.rmRow=id=>{document.getElementById(`r${id}`)?.remove();updateTotal();};
+  function updateTotal(){
+    let t=0;
+    document.querySelectorAll('#itemsWrap .item-row').forEach(r=>{
+      const id=r.id.replace('r','');
+      t+=(parseFloat(document.getElementById(`rq${id}`)?.value)||0)*(parseFloat(document.getElementById(`ru${id}`)?.value)||0);
+    });
+    document.getElementById('grandTotal').textContent=t.toFixed(2)+' ج.م';
+  }
+
+  window.saveInvoice=async()=>{
+    const type=document.getElementById('invType').value;
+    const date=document.getElementById('invDate').value;
+    const notes=document.getElementById('invNotes').value.trim();
+    let custId=null,dueDate=null;
+    if(type==='credit'){
+      custId=parseInt(document.getElementById('invCustomer').value);
+      dueDate=document.getElementById('invDueDate').value;
+      if(!custId||!dueDate){document.getElementById('invAlert').innerHTML='<div class="alert alert-error">يرجى تحديد العميل وتاريخ الاستحقاق</div>';return;}
+    } else {
+      const cc=document.getElementById('invCustCash').value;
+      if(cc)custId=parseInt(cc);
+    }
+    if(!date){document.getElementById('invAlert').innerHTML='<div class="alert alert-error">يرجى تحديد التاريخ</div>';return;}
+    const rows=document.querySelectorAll('#itemsWrap .item-row');
+    const items=[];
+    for(const r of rows){
+      const rid=r.id.replace('r','');
+      const selEl=document.getElementById(`rsel${rid}`);
+      const pid=parseInt(selEl?.getVal?.());
+      const qty=parseFloat(document.getElementById(`rq${rid}`)?.value)||0;
+      const unit=parseFloat(document.getElementById(`ru${rid}`)?.value)||0;
+      if(!pid||qty<=0)continue;
+      const prod=products.find(p=>p.id===pid);
+      items.push({product_id:pid,product_name:prod?.name||'',quantity:qty,unit_price:unit,total:qty*unit});
+    }
+    if(!items.length){document.getElementById('invAlert').innerHTML='<div class="alert alert-error">يرجى إضافة منتج واحد على الأقل</div>';return;}
+    const total=items.reduce((s,i)=>s+i.total,0);
+    const invId=await add('invoices',{type,date,customer_id:custId,due_date:dueDate,total,notes,created_at:new Date().toISOString()});
+    for(const item of items){
+      await add('invoice_items',{...item,invoice_id:invId});
+      const prod=products.find(p=>p.id===item.product_id);
+      if(prod){prod.quantity=Math.max(0,(prod.quantity||0)-item.quantity);await put('products',prod);}
+    }
+    if(type==='credit')
+      await add('debts',{invoice_id:invId,customer_id:custId,total_amount:total,due_date:dueDate,created_at:new Date().toISOString()});
+    closeModal('invModal');
+    toast('تم حفظ الفاتورة بنجاح');
+    await load();
+  };
+
+  window.viewInv=async id=>{
+    const inv=invoices.find(i=>i.id===id);if(!inv)return;
+    const its=await getByIndex('invoice_items','invoice_id',id);
+    const cm=custMap();const cust=cm[inv.customer_id];
+    document.getElementById('viewTitle').textContent=`فاتورة #${id}`;
+    document.getElementById('viewBody').innerHTML=`
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;">
+        <div><div style="font-size:1.3rem;font-weight:900;">فاتورة #${id}</div><div style="color:var(--muted);font-size:0.85rem;">${fDate(inv.date)}</div></div>
+        <span class="badge ${inv.type==='cash'?'badge-green':'badge-orange'}" style="font-size:0.85rem;">${inv.type==='cash'?'نقدي':'آجل'}</span>
+      </div>
+      ${cust?`<div style="background:var(--bg-3);padding:12px;border-radius:6px;margin-bottom:16px;">
+        <i class="fas fa-user" style="color:var(--red)"></i> <strong>${cust.name}</strong>
+        ${cust.phone?`– ${cust.phone}`:''}
+        ${inv.due_date?`<span style="float:left;color:var(--muted);font-size:0.82rem;"><i class="fas fa-calendar"></i> الاستحقاق: ${fDate(inv.due_date)}</span>`:''}
+      </div>`:''}
+      <table style="width:100%;border-collapse:collapse;margin-bottom:12px;">
+        <thead><tr style="background:var(--bg-3);">
+          <th style="padding:9px 12px;text-align:right;font-size:0.8rem;color:var(--muted);border-bottom:1px solid var(--border);">المنتج</th>
+          <th style="padding:9px 12px;text-align:right;font-size:0.8rem;color:var(--muted);border-bottom:1px solid var(--border);">الكمية</th>
+          <th style="padding:9px 12px;text-align:right;font-size:0.8rem;color:var(--muted);border-bottom:1px solid var(--border);">السعر</th>
+          <th style="padding:9px 12px;text-align:right;font-size:0.8rem;color:var(--muted);border-bottom:1px solid var(--border);">الإجمالي</th>
+        </tr></thead>
+        <tbody>${its.length?its.map(i=>`<tr>
+          <td style="padding:9px 12px;border-bottom:1px solid var(--border);">${i.product_name}</td>
+          <td style="padding:9px 12px;border-bottom:1px solid var(--border);">${i.quantity}</td>
+          <td style="padding:9px 12px;border-bottom:1px solid var(--border);">${fCurrency(i.unit_price)}</td>
+          <td style="padding:9px 12px;border-bottom:1px solid var(--border);font-weight:700;">${fCurrency(i.total)}</td>
+        </tr>`).join(''):'<tr><td colspan="4" style="padding:16px;text-align:center;color:var(--muted);">لا توجد بنود</td></tr>'}</tbody>
+        <tfoot><tr>
+          <td colspan="3" style="padding:12px;text-align:left;font-weight:700;">الإجمالي الكلي</td>
+          <td style="padding:12px;font-size:1.1rem;font-weight:900;color:var(--red);">${fCurrency(inv.total)}</td>
+        </tr></tfoot>
+      </table>
+      ${inv.notes?`<div style="color:var(--muted);font-size:0.85rem;padding-top:8px;"><i class="fas fa-sticky-note"></i> ${inv.notes}</div>`:''}`;
+    openModal('viewModal');
+  };
+
+  window.delInv=async id=>{
+    if(!confirm('هل أنت متأكد من حذف هذه الفاتورة؟'))return;
+    const invItems=await getByIndex('invoice_items','invoice_id',id);
+    for(const item of invItems)await remove('invoice_items',item.id);
+    const allDebts=await getAll('debts');
+    const relDebts=allDebts.filter(d=>d.invoice_id===id);
+    const allPays=await getAll('payments');
+    for(const d of relDebts){const rp=allPays.filter(p=>p.debt_id===d.id);for(const p of rp)await remove('payments',p.id);await remove('debts',d.id);}
+    await remove('invoices',id);
+    toast('تم حذف الفاتورة','error');
+    await load();
+  };
+
+  load();
+</script>
+</body>
+</html>

@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>العملاء – Daftr</title>
+  <link rel="stylesheet" href="../css/main.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <style>
+    /* Profile tabs */
+    .ptabs{display:flex;gap:0;border-bottom:1px solid var(--border);margin-bottom:18px;}
+    .ptab{padding:9px 16px;font-size:0.83rem;font-weight:600;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;transition:all .15s;}
+    .ptab.active{color:var(--white);border-bottom-color:var(--red);}
+    .ptab-pane{display:none;}.ptab-pane.active{display:block;}
+    /* Product search in profile */
+    .prod-search-bar{display:flex;align-items:center;gap:8px;margin-bottom:12px;}
+    .prod-search-inp{flex:1;padding:8px 34px 8px 10px;background:var(--bg-3);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--white);font-size:0.83rem;outline:none;direction:rtl;}
+    .prod-search-inp:focus{border-color:var(--red-dim);}
+    .prod-search-inp::placeholder{color:var(--muted-2);}
+    /* Record debt modal */
+    .debt-quick{background:var(--bg-3);border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px;margin-bottom:16px;}
+    .debt-quick-title{font-size:0.82rem;font-weight:700;color:var(--muted);margin-bottom:10px;display:flex;align-items:center;gap:6px;}
+  </style>
+</head>
+<body>
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+<div class="app-wrap">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-wrap">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="btn btn-ghost btn-sm mobile-menu-btn" id="mobileMenuBtn"><i class="fas fa-bars"></i></button>
+        <div class="topbar-title">العملاء</div>
+      </div>
+      <div class="topbar-right">
+        <button class="btn btn-ghost btn-sm" id="viewToggle" onclick="toggleView()"><i class="fas fa-th-large"></i></button>
+        <button class="btn btn-primary btn-sm" onclick="openAddModal()"><i class="fas fa-user-plus"></i> عميل جديد</button>
+      </div>
+    </header>
+    <main class="page-body">
+      <div class="search-bar">
+        <div class="search-wrap"><i class="fas fa-search"></i><input type="text" class="search-inp" id="searchInp" placeholder="بحث بالاسم أو الهاتف..."></div>
+      </div>
+      <div id="contentArea"><div class="loading-wrap"><div class="spinner"></div></div></div>
+      <div id="paging"></div>
+    </main>
+  </div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div class="modal-bg" id="custModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 id="modalTitle">إضافة عميل</h3>
+      <button class="modal-close" onclick="closeModal('custModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body">
+      <div id="modalAlert"></div>
+      <input type="hidden" id="cId">
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">الاسم <span class="req">*</span></label><input type="text" id="cName" class="form-input"></div>
+        <div class="form-group"><label class="form-label">رقم الهاتف</label><input type="tel" id="cPhone" class="form-input"></div>
+      </div>
+      <div class="form-group"><label class="form-label">العنوان</label><input type="text" id="cAddr" class="form-input"></div>
+      <div class="form-group"><label class="form-label">ملاحظات</label><textarea id="cNotes" class="form-textarea"></textarea></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-primary" onclick="saveCustomer()"><i class="fas fa-save"></i> حفظ</button>
+      <button class="btn btn-ghost" onclick="closeModal('custModal')">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<!-- Profile Modal -->
+<div class="modal-bg" id="profileModal">
+  <div class="modal-box" style="max-width:720px;">
+    <div class="modal-head">
+      <h3 id="profileTitle">بيانات العميل</h3>
+      <button class="modal-close" onclick="closeModal('profileModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body" id="profileBody"></div>
+    <div class="modal-foot" id="profileFoot"></div>
+  </div>
+</div>
+
+<!-- Pay Modal (for debts from profile) -->
+<div class="modal-bg" id="payModal">
+  <div class="modal-box" style="max-width:440px;">
+    <div class="modal-head"><h3>تسجيل دفعة</h3><button class="modal-close" onclick="closeModal('payModal')"><i class="fas fa-times"></i></button></div>
+    <div class="modal-body">
+      <div id="payAlert"></div>
+      <div id="payInfo" style="background:var(--bg-3);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;margin-bottom:14px;font-size:0.85rem;"></div>
+      <input type="hidden" id="payDebtId">
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">المبلغ المدفوع <span class="req">*</span></label><input type="number" id="payAmt" class="form-input" min="0.01" step="0.01"></div>
+        <div class="form-group"><label class="form-label">تاريخ الدفع <span class="req">*</span></label><input type="date" id="payDate" class="form-input"></div>
+      </div>
+      <div class="form-group"><label class="form-label">ملاحظات</label><input type="text" id="payNotes" class="form-input" placeholder="اختياري"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-primary" onclick="savePay()"><i class="fas fa-money-bill-wave"></i> تسجيل الدفعة</button>
+      <button class="btn btn-ghost" onclick="closeModal('payModal')">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  import { requireAuth, logout } from '../js/auth.js';
+  import { initPage, fDate, fCurrency, empty, loading, openModal, closeModal, toast, paginate, paginationHTML } from '../js/ui.js';
+  import { getAll, add, put, remove, getByIndex } from '../js/db.js';
+
+  if (!requireAuth()) throw 0;
+  window.handleLogout = logout;
+  window.closeModal = closeModal;
+  initPage('customers');
+
+  let all=[], page=1, viewMode='cards';
+
+  async function load(){
+    document.getElementById('contentArea').innerHTML=loading();
+    all=await getAll('customers');
+    render();
+  }
+
+  function filtered(){
+    const q=document.getElementById('searchInp').value.toLowerCase();
+    return all.filter(c=>!q||c.name.toLowerCase().includes(q)||(c.phone||'').includes(q));
+  }
+
+  function render(){
+    const f=filtered();
+    const {items,pages,total}=paginate(f,page,viewMode==='cards'?12:25);
+    if(!items.length){document.getElementById('contentArea').innerHTML=empty('fa-users','لا يوجد عملاء. أضف أول عميل!');document.getElementById('paging').innerHTML='';return;}
+    if(viewMode==='cards'){
+      document.getElementById('contentArea').innerHTML=`
+        <div class="cust-cards-grid">
+          ${items.map(c=>{
+            const initials=c.name.trim().split(' ').slice(0,2).map(w=>w[0]).join('').toUpperCase();
+            return`<div class="cust-card" onclick="viewProfile(${c.id})">
+              <div class="cust-card-top">
+                <div class="cust-avatar">${initials}</div>
+                <div>
+                  <div class="cust-card-name">${c.name}</div>
+                  <div class="cust-card-phone">${c.phone||'بدون هاتف'}</div>
+                </div>
+              </div>
+              ${c.address?`<div style="font-size:0.78rem;color:var(--muted);margin-bottom:12px;"><i class="fas fa-map-marker-alt" style="color:var(--red)"></i> ${c.address}</div>`:''}
+              <div style="display:flex;gap:8px;margin-top:8px;">
+                <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();editC(${c.id})"><i class="fas fa-edit"></i> تعديل</button>
+                <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();viewProfile(${c.id})"><i class="fas fa-eye"></i> الملف</button>
+                <button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="event.stopPropagation();delC(${c.id})"><i class="fas fa-trash"></i></button>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+        <div style="color:var(--muted);font-size:0.78rem;margin-top:12px;">عرض ${items.length} من ${total} عميل</div>`;
+    } else {
+      document.getElementById('contentArea').innerHTML=`
+        <div class="card"><div class="tbl-wrap"><table>
+          <thead><tr><th>#</th><th>الاسم</th><th>الهاتف</th><th>العنوان</th><th>تاريخ الإضافة</th><th></th></tr></thead>
+          <tbody>${items.map(c=>`<tr>
+            <td class="text-muted">${c.id}</td>
+            <td class="fw-7" style="cursor:pointer" onclick="viewProfile(${c.id})">${c.name}</td>
+            <td>${c.phone||'–'}</td><td>${c.address||'–'}</td>
+            <td class="text-muted">${fDate(c.created_at)}</td>
+            <td style="display:flex;gap:6px;">
+              <button class="btn btn-ghost btn-sm" onclick="editC(${c.id})"><i class="fas fa-edit"></i></button>
+              <button class="btn btn-ghost btn-sm" onclick="viewProfile(${c.id})"><i class="fas fa-eye"></i></button>
+              <button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="delC(${c.id})"><i class="fas fa-trash"></i></button>
+            </td>
+          </tr>`).join('')}</tbody>
+        </table></div></div>`;
+    }
+    document.getElementById('paging').innerHTML=paginationHTML(pages,page,'goPage');
+  }
+
+  window.toggleView=()=>{
+    viewMode=viewMode==='cards'?'table':'cards';
+    document.getElementById('viewToggle').querySelector('i').className=viewMode==='cards'?'fas fa-th-large':'fas fa-list';
+    page=1;render();
+  };
+  window.goPage=p=>{page=p;render();};
+  document.getElementById('searchInp').addEventListener('input',()=>{page=1;render();});
+
+  window.openAddModal=()=>{
+    document.getElementById('modalTitle').textContent='إضافة عميل جديد';
+    document.getElementById('cId').value='';
+    document.querySelectorAll('#custModal input,#custModal textarea').forEach(el=>el.value='');
+    document.getElementById('modalAlert').innerHTML='';
+    openModal('custModal');
+  };
+
+  window.editC=id=>{
+    const c=all.find(x=>x.id===id);if(!c)return;
+    document.getElementById('modalTitle').textContent='تعديل بيانات العميل';
+    document.getElementById('cId').value=id;
+    document.getElementById('cName').value=c.name||'';
+    document.getElementById('cPhone').value=c.phone||'';
+    document.getElementById('cAddr').value=c.address||'';
+    document.getElementById('cNotes').value=c.notes||'';
+    document.getElementById('modalAlert').innerHTML='';
+    openModal('custModal');
+  };
+
+  window.saveCustomer=async()=>{
+    const name=document.getElementById('cName').value.trim();
+    if(!name){document.getElementById('modalAlert').innerHTML='<div class="alert alert-error">يرجى إدخال اسم العميل</div>';return;}
+    const id=document.getElementById('cId').value;
+    const data={name,phone:document.getElementById('cPhone').value.trim(),address:document.getElementById('cAddr').value.trim(),notes:document.getElementById('cNotes').value.trim(),updated_at:new Date().toISOString()};
+    if(id){data.id=parseInt(id);await put('customers',data);}
+    else{data.created_at=new Date().toISOString();await add('customers',data);}
+    closeModal('custModal');
+    toast(id?'تم تحديث بيانات العميل':'تم إضافة العميل بنجاح');
+    await load();
+  };
+
+  window.delC=async id=>{
+    if(!confirm('هل أنت متأكد من حذف هذا العميل؟ سيتم حذف فواتيره وديونه أيضاً.'))return;
+    const allInvoices=await getAll('invoices');const allItems=await getAll('invoice_items');
+    const allDebts=await getAll('debts');const allPays=await getAll('payments');
+    const custInvoices=allInvoices.filter(i=>i.customer_id===id);
+    for(const inv of custInvoices){const its=allItems.filter(it=>it.invoice_id===inv.id);for(const it of its)await remove('invoice_items',it.id);await remove('invoices',inv.id);}
+    const custDebts=allDebts.filter(d=>d.customer_id===id);
+    for(const d of custDebts){const pays=allPays.filter(p=>p.debt_id===d.id);for(const p of pays)await remove('payments',p.id);await remove('debts',d.id);}
+    await remove('customers',id);
+    toast('تم حذف العميل','error');
+    await load();
+  };
+
+  // ── Profile ──
+  window.viewProfile=async id=>{
+    const c=all.find(x=>x.id===id);if(!c)return;
+    const [invoices,debts,payments,allItems]=await Promise.all([getAll('invoices'),getAll('debts'),getAll('payments'),getAll('invoice_items')]);
+    const custInvoices=invoices.filter(i=>i.customer_id===id);
+    const custDebts=debts.filter(d=>d.customer_id===id);
+    const totalBought=custInvoices.reduce((s,i)=>s+(parseFloat(i.total)||0),0);
+    const totalDebt=custDebts.reduce((s,d)=>s+(parseFloat(d.total_amount)||0),0);
+    const totalPaid=custDebts.flatMap(d=>payments.filter(p=>p.debt_id===d.id)).reduce((s,p)=>s+(parseFloat(p.amount)||0),0);
+    const remaining=Math.max(0,totalDebt-totalPaid);
+    const initials=c.name.trim().split(' ').slice(0,2).map(w=>w[0]).join('').toUpperCase();
+
+    // Build items lookup
+    const itemsByInvoice={};
+    allItems.forEach(it=>{if(!itemsByInvoice[it.invoice_id])itemsByInvoice[it.invoice_id]=[];itemsByInvoice[it.invoice_id].push(it);});
+
+    // Build a flat list of all products bought by this customer
+    const productHistory=[];
+    custInvoices.forEach(inv=>{
+      (itemsByInvoice[inv.id]||[]).forEach(it=>{
+        productHistory.push({...it,inv_date:inv.date,inv_id:inv.id,inv_type:inv.type});
+      });
+    });
+
+    document.getElementById('profileTitle').textContent=`ملف العميل – ${c.name}`;
+    document.getElementById('profileBody').innerHTML=`
+      <!-- Header -->
+      <div style="display:flex;align-items:center;gap:16px;margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--border);">
+        <div class="cust-avatar" style="width:56px;height:56px;font-size:1.3rem;">${initials}</div>
+        <div style="flex:1;">
+          <div style="font-size:1.05rem;font-weight:900;">${c.name}</div>
+          ${c.phone?`<div style="color:var(--muted);font-size:0.83rem;"><i class="fas fa-phone"></i> ${c.phone}</div>`:''}
+          ${c.address?`<div style="color:var(--muted);font-size:0.83rem;"><i class="fas fa-map-marker-alt"></i> ${c.address}</div>`:''}
+          ${c.notes?`<div style="color:var(--muted);font-size:0.8rem;margin-top:4px;"><i class="fas fa-sticky-note"></i> ${c.notes}</div>`:''}
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-ghost btn-sm" onclick="editC(${c.id});closeModal('profileModal')"><i class="fas fa-edit"></i> تعديل</button>
+        </div>
+      </div>
+      <!-- Stats -->
+      <div class="gap-grid-3" style="margin-bottom:20px;">
+        <div style="background:var(--bg-3);border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px;text-align:center;">
+          <div style="font-size:1.1rem;font-weight:900;">${custInvoices.length}</div>
+          <div style="font-size:0.75rem;color:var(--muted);">فاتورة</div>
+        </div>
+        <div style="background:var(--bg-3);border:1px solid var(--border);border-radius:var(--radius-sm);padding:14px;text-align:center;">
+          <div style="font-size:0.95rem;font-weight:900;">${fCurrency(totalBought)}</div>
+          <div style="font-size:0.75rem;color:var(--muted);">إجمالي المشتريات</div>
+        </div>
+        <div style="background:var(--bg-3);border:1px solid ${remaining>0?'rgba(200,0,30,0.35)':'var(--border)'};border-radius:var(--radius-sm);padding:14px;text-align:center;">
+          <div style="font-size:0.95rem;font-weight:900;color:${remaining>0?'var(--red)':'var(--green)'};">${fCurrency(remaining)}</div>
+          <div style="font-size:0.75rem;color:var(--muted);">الدين المتبقي</div>
+        </div>
+      </div>
+      <!-- Tabs -->
+      <div class="ptabs" id="ptabs_${id}">
+        <div class="ptab active" onclick="switchTab('${id}','invoices')">الفواتير (${custInvoices.length})</div>
+        <div class="ptab" onclick="switchTab('${id}','products')">المنتجات المشتراة (${productHistory.length})</div>
+        <div class="ptab" onclick="switchTab('${id}','debts')">الديون (${custDebts.length})${remaining>0?` <span style="display:inline-block;background:var(--red);color:#fff;border-radius:30px;font-size:0.7rem;padding:1px 7px;margin-right:4px;">${fCurrency(remaining)}</span>`:''}</div>
+      </div>
+      <!-- Tab: Invoices -->
+      <div class="ptab-pane active" id="tab_${id}_invoices">
+        ${custInvoices.length===0?`<p style="color:var(--muted);font-size:0.85rem;text-align:center;padding:20px;">لا توجد فواتير</p>`:`
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>#</th><th>التاريخ</th><th>النوع</th><th>المبلغ</th><th>ملاحظات</th></tr></thead>
+          <tbody>
+            ${custInvoices.slice().reverse().map(i=>`<tr>
+              <td class="text-muted">#${i.id}</td>
+              <td>${fDate(i.date)}</td>
+              <td><span class="badge ${i.type==='cash'?'badge-green':'badge-orange'}">${i.type==='cash'?'نقدي':'آجل'}</span></td>
+              <td class="fw-7">${fCurrency(i.total)}</td>
+              <td class="text-muted">${i.notes||'–'}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table></div>`}
+      </div>
+      <!-- Tab: Products -->
+      <div class="ptab-pane" id="tab_${id}_products">
+        <div class="prod-search-bar">
+          <div class="search-wrap" style="flex:1;"><i class="fas fa-search"></i><input type="text" class="search-inp prod-search-inp" id="psrch_${id}" placeholder="ابحث عن منتج..." oninput="filterProdHistory('${id}')"></div>
+        </div>
+        <div id="prodhist_${id}">
+          ${renderProdHistory(id,productHistory,'')}
+        </div>
+      </div>
+      <!-- Tab: Debts (always render, show even if remaining=0) -->
+      <div class="ptab-pane" id="tab_${id}_debts">
+        ${custDebts.length===0?`<p style="color:var(--muted);font-size:0.85rem;text-align:center;padding:20px;">لا توجد ديون مسجلة</p>`:`
+        <div class="tbl-wrap"><table>
+          <thead><tr><th>#</th><th>إجمالي الدين</th><th>المدفوع</th><th>المتبقي</th><th>الاستحقاق</th><th>الحالة</th><th></th></tr></thead>
+          <tbody>
+            ${custDebts.map(d=>{
+              const paidAmt=payments.filter(p=>p.debt_id===d.id).reduce((s,p)=>s+(parseFloat(p.amount)||0),0);
+              const rem=Math.max(0,(parseFloat(d.total_amount)||0)-paidAmt);
+              const isOverdue=rem>0&&d.due_date&&new Date(d.due_date)<new Date();
+              return`<tr>
+                <td class="text-muted">#${d.id}</td>
+                <td>${fCurrency(d.total_amount)}</td>
+                <td style="color:var(--green);">${fCurrency(paidAmt)}</td>
+                <td style="color:${rem>0?'var(--red)':'var(--green)'};font-weight:700;">${fCurrency(rem)}</td>
+                <td style="color:${isOverdue?'var(--red)':''}">${d.due_date?fDate(d.due_date):'–'}</td>
+                <td><span class="badge ${rem===0?'badge-green':isOverdue?'badge-red':'badge-orange'}">${rem===0?'مسدد':isOverdue?'متأخر':'معلق'}</span></td>
+                <td>
+                  ${rem>0
+                    ? `<button class="btn btn-primary btn-sm" onclick="openProfilePay(${d.id},${id})"><i class="fas fa-money-bill-wave"></i> سداد</button>`
+                    : `<button class="btn btn-ghost btn-sm" disabled style="opacity:.4;cursor:default;"><i class="fas fa-check"></i> مسدد</button>`
+                  }
+                </td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table></div>`}
+      </div>
+    `;
+
+    // store product history for filtering
+    window._prodHistory=window._prodHistory||{};
+    window._prodHistory[id]=productHistory;
+
+    document.getElementById('profileFoot').innerHTML=`<button class="btn btn-ghost" onclick="closeModal('profileModal')">إغلاق</button>`;
+    openModal('profileModal');
+  };
+
+  function renderProdHistory(custId, list, q){
+    const filtered=q?list.filter(it=>(it.product_name||'').toLowerCase().includes(q.toLowerCase())):list;
+    if(!filtered.length)return`<p style="color:var(--muted);font-size:0.85rem;text-align:center;padding:20px;">${q?'لا توجد نتائج للبحث':'لا توجد مشتريات'}</p>`;
+    return`<div class="tbl-wrap"><table>
+      <thead><tr><th>المنتج</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th><th>تاريخ الفاتورة</th><th>النوع</th></tr></thead>
+      <tbody>${filtered.map(it=>`<tr>
+        <td class="fw-7">${it.product_name}</td>
+        <td>${it.quantity}</td>
+        <td>${fCurrency(it.unit_price)}</td>
+        <td class="fw-7">${fCurrency(it.total)}</td>
+        <td class="text-muted">${fDate(it.inv_date)}</td>
+        <td><span class="badge ${it.inv_type==='cash'?'badge-green':'badge-orange'}">${it.inv_type==='cash'?'نقدي':'آجل'}</span></td>
+      </tr>`).join('')}
+      </tbody>
+    </table></div>`;
+  }
+
+  window.filterProdHistory=(custId)=>{
+    const q=document.getElementById(`psrch_${custId}`)?.value||'';
+    const list=window._prodHistory?.[custId]||[];
+    const el=document.getElementById(`prodhist_${custId}`);
+    if(el)el.innerHTML=renderProdHistory(custId,list,q);
+  };
+
+  window.switchTab=(custId,tab)=>{
+    const TABS=['invoices','products','debts'];
+    document.querySelectorAll(`#ptabs_${custId} .ptab`).forEach((t,i)=>{t.classList.toggle('active',TABS[i]===tab);});
+    TABS.forEach(t=>{const el=document.getElementById(`tab_${custId}_${t}`);if(el)el.classList.toggle('active',t===tab);});
+  };
+
+  // ── Pay from profile ──
+  let _payState={debtId:null,custId:null};
+  window.openProfilePay=async(debtId,custId)=>{
+    _payState={debtId,custId};
+    const allDebts=await getAll('debts');
+    const allPays=await getAll('payments');
+    const d=allDebts.find(x=>x.id===debtId);
+    if(!d)return;
+    const paid=allPays.filter(p=>p.debt_id===debtId).reduce((s,p)=>s+(parseFloat(p.amount)||0),0);
+    const rem=Math.max(0,(parseFloat(d.total_amount)||0)-paid);
+    document.getElementById('payDebtId').value=debtId;
+    document.getElementById('payAmt').value=rem.toFixed(2);
+    document.getElementById('payAmt').max=rem;
+    document.getElementById('payDate').value=new Date().toISOString().split('T')[0];
+    document.getElementById('payNotes').value='';
+    document.getElementById('payAlert').innerHTML='';
+    document.getElementById('payInfo').innerHTML=`
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <div>الدين: <strong>#${debtId}</strong></div>
+        <div>إجمالي: <strong>${fCurrency(d.total_amount)}</strong></div>
+        <div>المتبقي: <strong style="color:var(--red)">${fCurrency(rem)}</strong></div>
+      </div>`;
+    openModal('payModal');
+  };
+
+  window.savePay=async()=>{
+    const id=parseInt(document.getElementById('payDebtId').value);
+    const amt=parseFloat(document.getElementById('payAmt').value);
+    const date=document.getElementById('payDate').value;
+    if(!amt||amt<=0){document.getElementById('payAlert').innerHTML='<div class="alert alert-error">يرجى إدخال مبلغ صحيح</div>';return;}
+    if(!date){document.getElementById('payAlert').innerHTML='<div class="alert alert-error">يرجى تحديد التاريخ</div>';return;}
+    await add('payments',{debt_id:id,amount:amt,date,notes:document.getElementById('payNotes').value.trim(),created_at:new Date().toISOString()});
+    closeModal('payModal');
+    toast('تم تسجيل الدفعة بنجاح ✓');
+    // re-open profile to refresh
+    if(_payState.custId)await viewProfile(_payState.custId);
+  };
+
+  load();
+</script>
+</body>
+</html>

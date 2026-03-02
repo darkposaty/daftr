@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>المنتجات – Daftr</title>
+  <link rel="stylesheet" href="../css/main.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+</head>
+<body>
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+<div class="app-wrap">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-wrap">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="btn btn-ghost btn-sm mobile-menu-btn" id="mobileMenuBtn"><i class="fas fa-bars"></i></button>
+        <div class="topbar-title">المنتجات</div>
+      </div>
+      <div class="topbar-right">
+        <button class="btn btn-primary btn-sm" onclick="openAddModal()"><i class="fas fa-plus"></i> منتج جديد</button>
+      </div>
+    </header>
+    <main class="page-body">
+      <div class="search-bar">
+        <div class="search-wrap"><i class="fas fa-search"></i><input type="text" class="search-inp" id="searchInp" placeholder="بحث بالاسم أو الكود..."></div>
+        <select class="form-select" id="catFilter" style="width:auto;min-width:140px;"><option value="">كل الفئات</option></select>
+        <select class="form-select" id="stockFilter" style="width:auto;min-width:140px;">
+          <option value="">كل المنتجات</option>
+          <option value="low">مخزون منخفض</option>
+          <option value="ok">متوفر</option>
+        </select>
+      </div>
+      <div class="card">
+        <div id="tableArea"><div class="loading-wrap"><div class="spinner"></div></div></div>
+      </div>
+      <div id="paging"></div>
+    </main>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="modal-bg" id="productModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 id="modalTitle">إضافة منتج</h3>
+      <button class="modal-close" onclick="closeModal('productModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body">
+      <div id="modalAlert"></div>
+      <input type="hidden" id="pId">
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">الاسم <span class="req">*</span></label><input type="text" id="pName" class="form-input"></div>
+        <div class="form-group"><label class="form-label">الكود (SKU)</label><input type="text" id="pSku" class="form-input"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">الفئة</label><input type="text" id="pCat" class="form-input" placeholder="إلكترونيات، ملابس..."></div>
+        <div class="form-group"><label class="form-label">الوحدة</label><input type="text" id="pUnit" class="form-input" placeholder="قطعة / كيلو / لتر"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">سعر الشراء</label><input type="number" id="pCost" class="form-input" min="0" step="0.01"></div>
+        <div class="form-group"><label class="form-label">سعر البيع <span class="req">*</span></label><input type="number" id="pSell" class="form-input" min="0" step="0.01"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">الكمية <span class="req">*</span></label><input type="number" id="pQty" class="form-input" min="0"></div>
+        <div class="form-group"><label class="form-label">حد المخزون المنخفض</label><input type="number" id="pLow" class="form-input" min="0" value="5"></div>
+      </div>
+      <div class="form-group"><label class="form-label">ملاحظات</label><textarea id="pNotes" class="form-textarea"></textarea></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-primary" onclick="saveProduct()"><i class="fas fa-save"></i> حفظ</button>
+      <button class="btn btn-ghost" onclick="closeModal('productModal')">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  import { requireAuth, logout } from '../js/auth.js';
+  import { initPage, fCurrency, fNum, empty, loading, openModal, closeModal, toast, paginate, paginationHTML, today } from '../js/ui.js';
+  import { getAll, add, put, remove } from '../js/db.js';
+
+  if (!requireAuth()) throw 0;
+  window.handleLogout = logout;
+  window.closeModal = closeModal;
+  initPage('products');
+
+  let all = [], page = 1;
+
+  async function load() {
+    document.getElementById('tableArea').innerHTML = loading();
+    all = await getAll('products');
+    const cats = [...new Set(all.map(p=>p.category).filter(Boolean))];
+    const sel = document.getElementById('catFilter');
+    sel.innerHTML = '<option value="">كل الفئات</option>' + cats.map(c=>`<option>${c}</option>`).join('');
+    render();
+  }
+
+  function filtered() {
+    const q = document.getElementById('searchInp').value.toLowerCase();
+    const cat = document.getElementById('catFilter').value;
+    const stk = document.getElementById('stockFilter').value;
+    return all.filter(p => {
+      const ms = !q || p.name.toLowerCase().includes(q)||(p.sku||'').toLowerCase().includes(q);
+      const mc = !cat || p.category===cat;
+      const isLow = (p.quantity||0)<=(p.low_stock_limit||5);
+      const mst = !stk||(stk==='low'&&isLow)||(stk==='ok'&&!isLow);
+      return ms&&mc&&mst;
+    });
+  }
+
+  function render() {
+    const f = filtered();
+    const {items,pages,total} = paginate(f,page);
+    if(!items.length){ document.getElementById('tableArea').innerHTML=empty('fa-box','لا توجد منتجات'); document.getElementById('paging').innerHTML=''; return; }
+    document.getElementById('tableArea').innerHTML = `
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>#</th><th>الاسم</th><th>الكود</th><th>الفئة</th><th>سعر البيع</th><th>الكمية</th><th>الحالة</th><th></th></tr></thead>
+        <tbody>${items.map(p=>{
+          const low=(p.quantity||0)<=(p.low_stock_limit||5);
+          return `<tr>
+            <td class="text-muted">${p.id}</td>
+            <td class="fw-7">${p.name}</td>
+            <td class="text-muted">${p.sku||'–'}</td>
+            <td>${p.category||'–'}</td>
+            <td>${fCurrency(p.sell_price)}</td>
+            <td class="${low?'text-red fw-7':''}">${p.quantity||0} ${p.unit||''}</td>
+            <td><span class="badge ${low?'badge-red':'badge-green'}">${low?'منخفض':'متوفر'}</span></td>
+            <td style="display:flex;gap:6px;">
+              <button class="btn btn-ghost btn-sm" onclick="editP(${p.id})"><i class="fas fa-edit"></i></button>
+              <button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="delP(${p.id})"><i class="fas fa-trash"></i></button>
+            </td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table></div>
+      <div class="tbl-footer">عرض ${items.length} من ${total} منتج</div>`;
+    document.getElementById('paging').innerHTML = paginationHTML(pages,page,'goPage');
+  }
+
+  window.goPage = p => { page=p; render(); };
+  ['searchInp','catFilter','stockFilter'].forEach(id=>document.getElementById(id).addEventListener('input',()=>{page=1;render();}));
+  ['catFilter','stockFilter'].forEach(id=>document.getElementById(id).addEventListener('change',()=>{page=1;render();}));
+
+  window.openAddModal = () => {
+    document.getElementById('modalTitle').textContent='إضافة منتج جديد';
+    document.getElementById('pId').value='';
+    document.querySelectorAll('#productModal input,#productModal textarea').forEach(el=>el.value='');
+    document.getElementById('pLow').value=5;
+    document.getElementById('modalAlert').innerHTML='';
+    openModal('productModal');
+  };
+
+  window.editP = id => {
+    const p=all.find(x=>x.id===id); if(!p)return;
+    document.getElementById('modalTitle').textContent='تعديل المنتج';
+    document.getElementById('pId').value=id;
+    document.getElementById('pName').value=p.name||'';
+    document.getElementById('pSku').value=p.sku||'';
+    document.getElementById('pCat').value=p.category||'';
+    document.getElementById('pUnit').value=p.unit||'';
+    document.getElementById('pCost').value=p.cost_price||'';
+    document.getElementById('pSell').value=p.sell_price||'';
+    document.getElementById('pQty').value=p.quantity||0;
+    document.getElementById('pLow').value=p.low_stock_limit||5;
+    document.getElementById('pNotes').value=p.notes||'';
+    document.getElementById('modalAlert').innerHTML='';
+    openModal('productModal');
+  };
+
+  window.saveProduct = async () => {
+    const name=document.getElementById('pName').value.trim();
+    const sell=parseFloat(document.getElementById('pSell').value);
+    const qty=parseInt(document.getElementById('pQty').value);
+    if(!name||isNaN(sell)||isNaN(qty)){document.getElementById('modalAlert').innerHTML='<div class="alert alert-error">يرجى ملء الحقول المطلوبة</div>';return;}
+    const id=document.getElementById('pId').value;
+    const data={name,sku:document.getElementById('pSku').value.trim(),category:document.getElementById('pCat').value.trim(),
+      unit:document.getElementById('pUnit').value.trim(),cost_price:parseFloat(document.getElementById('pCost').value)||0,
+      sell_price:sell,quantity:qty,low_stock_limit:parseInt(document.getElementById('pLow').value)||5,
+      notes:document.getElementById('pNotes').value.trim(),updated_at:new Date().toISOString()};
+    if(id){data.id=parseInt(id);await put('products',data);}
+    else{data.created_at=new Date().toISOString();await add('products',data);}
+    closeModal('productModal');
+    toast(id?'تم تحديث المنتج':'تم إضافة المنتج بنجاح');
+    await load();
+  };
+
+  window.delP = async id => {
+    // تحقق إذا المنتج مستخدم في فواتير
+    const usedItems = await getAll('invoice_items');
+    const isUsed = usedItems.some(it=>it.product_id===id);
+    const msg = isUsed
+      ? 'هذا المنتج مستخدم في فواتير. هل تريد حذفه مع الاحتفاظ بالفواتير القديمة؟'
+      : 'هل أنت متأكد من حذف هذا المنتج؟';
+    if(!confirm(msg))return;
+    await remove('products',id);
+    toast('تم حذف المنتج','error');
+    await load();
+  };
+
+  load();
+</script>
+</body>
+</html>
